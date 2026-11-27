@@ -10,9 +10,9 @@ module.exports = function policy(context, technology, language = '') {
     if (pr.base.ref === 'main' && (pr.head.ref !== 'develop' || pr.head.repo.full_name !== context.payload.repository.full_name)) {
       throw new Error('Production changes must originate from develop in this repository');
     }
-    return { ...analysis, blocking: pr.base.ref === 'main', sonar: true, dependency_review: true };
+    return { ...analysis, blocking: true, sonar: true, dependency_review: true };
   }
   if (!['push', 'workflow_dispatch'].includes(context.eventName)) throw new Error('Unsupported event');
   if (!['refs/heads/main', 'refs/heads/develop'].includes(context.ref)) throw new Error('Unsupported branch');
-  return { ...analysis, blocking: context.ref === 'refs/heads/main', sonar: true, dependency_review: false };
+  return { ...analysis, blocking: true, sonar: true, dependency_review: false };
 };

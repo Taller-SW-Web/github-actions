@@ -8,10 +8,11 @@ const stages = [
 ];
 function decision(needs) {
   const valid = needs.validation?.result === 'success';
-  const blocking = needs.validation?.outputs?.blocking !== 'false';
+  const blocking = true;
   const failed = stages.filter(([id]) => needs[id]?.result !== 'success' || needs[id]?.outputs?.outcome !== 'success').map(([id]) => id);
+  if (needs.supply_chain?.result !== 'success') failed.push('supply_chain');
   const buildTest = needs.build_test?.result;
-  const buildTestPassed = buildTest === undefined || buildTest === 'success';
+  const buildTestPassed = buildTest === 'success';
   return { valid, blocking, failed, buildTest, buildTestPassed,
     pass: valid && buildTestPassed && (!blocking || failed.length === 0) };
 }
@@ -47,7 +48,7 @@ async function publish({ github, context, core, needs, technology, language, hos
     '- Dependency Review evaluates dependency changes and high/critical known vulnerabilities, not a complete inventory scan.\n' +
     '- SonarQube evaluates new-code conditions configured in its Quality Gate. Security hotspots need human review.\n' +
     '- Failed, missing, cancelled or skipped mandatory analyses never count as passed.\n' +
-    '- Build and unit tests are required for every PR. GHAS and SonarQube findings are advisory for develop and mandatory for main.\n\n</details>\n\n' +
+    '- Build and unit tests are required for every PR. GHAS and SonarQube are mandatory for develop and main.\n\n</details>\n\n' +
     `Analyzed PR head: \`${cell(context.payload.pull_request?.head?.sha)}\` · Run attempt: ${cell(process.env.GITHUB_RUN_ATTEMPT || '1')}\n`;
   fs.writeFileSync('pr-security-report.md', body);
   await core.summary.addRaw(body).write();

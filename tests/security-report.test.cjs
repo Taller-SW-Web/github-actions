@@ -15,8 +15,17 @@ function coreMock() {
   return { state, core: { summary, setOutput(k, v) { state.outputs[k] = v; }, setFailed(message) { state.failure = message; },
     warning(message) { state.warnings.push(message); }, notice() {} } };
 }
+
+test('supply chain ausente, cancelado u omitido bloquea', () => {
+  for (const result of [undefined, 'skipped', 'failure', 'cancelled']) {
+    const n = needs(); n.supply_chain.result = result;
+    assert.equal(decision(n).pass, false);
+  }
+});
 function needs(blocking = true) {
   return Object.fromEntries([
+    ['supply_chain', { result: 'success' }],
+    ['build_test', { result: 'success' }],
     ['validation', { result: 'success', outputs: { blocking: String(blocking) } }],
     ...['sonar_analysis', 'sonar_gate', 'ghas_sast', 'ghas_sca'].map(id => [id, { result: 'success', outputs: { outcome: 'success' } }])
   ]);
@@ -40,14 +49,14 @@ test('SARIF high/critical gate counts findings instead of treating scanner succe
 test('missing or malformed SARIF cannot pass as zero vulnerabilities', () => {
   for (const reports of [[], [{}], [{ runs: [] }], [{ runs: [{}] }]]) assert.throws(() => summarize(reports));
 });
-test('main fails for missing, skipped or failed analyses; develop remains advisory', () => {
+test('main fails for missing, skipped or failed analyses; develop also fails', () => {
   assert.equal(decision(needs()).pass, true);
   for (const id of ['sonar_analysis', 'sonar_gate', 'ghas_sast', 'ghas_sca']) {
     for (const outcome of ['failure', 'skipped', 'cancelled', undefined]) {
       const mandatory = needs(); mandatory[id].outputs.outcome = outcome;
       assert.equal(decision(mandatory).pass, false);
       mandatory.validation.outputs.blocking = 'false';
-      assert.equal(decision(mandatory).pass, true);
+      assert.equal(decision(mandatory).pass, false);
     }
   }
   const invalid = needs(false); invalid.validation.result = 'failure';
@@ -104,4 +113,9 @@ for (const scenario of ['create', 'update', 'fork', 'stale', 'forbidden']) test(
   assert.ok(state.failure, 'comment permissions must never weaken mandatory analysis gates');
   assert.match(state.text, /Promotion blocked/);
   assert.deepEqual(calls, scenario === 'stale' || scenario === 'fork' ? [] : [scenario === 'update' ? 'update' : 'create']);
+});
+
+for (const result of [undefined, 'skipped', 'cancelled', 'failure']) test(`build obligatorio: ${result}`, () => {
+  const n = needs(); n.build_test.result = result;
+  assert.equal(decision(n).pass, false);
 });

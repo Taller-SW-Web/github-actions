@@ -31,8 +31,8 @@ function pr(base, head, fork = false) {
     pull_request: { base: { ref: base }, head: { ref: head, repo: { full_name: fork ? 'fork/backend' : 'retail/backend' } } }
   } };
 }
-test('feature to develop is advisory; develop to main is mandatory', () => {
-  assert.equal(policy(pr('develop', 'feature/payment'), 'node').blocking, false);
+test('develop and main require security', () => {
+  assert.equal(policy(pr('develop', 'feature/payment'), 'node').blocking, true);
   assert.equal(policy(pr('main', 'develop'), 'maven').blocking, true);
 });
 test('main rejects other source branches and fork impersonation', () => {
