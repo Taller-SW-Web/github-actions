@@ -119,3 +119,13 @@ for (const result of [undefined, 'skipped', 'cancelled', 'failure']) test(`build
   const n = needs(); n.build_test.result = result;
   assert.equal(decision(n).pass, false);
 });
+
+test('push permite ghas_sca omitido pero sigue exigiendo supply_chain, sonar y codeql', () => {
+  const n = needs();
+  delete n.validation;
+  n.ghas_sca = { result: 'skipped', outputs: {} };
+  assert.equal(decision(n, 'push').pass, true);
+  assert.equal(decision(n, 'pull_request').pass, false);
+  n.supply_chain.result = 'failure';
+  assert.equal(decision(n, 'push').pass, false);
+});
