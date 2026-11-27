@@ -1,5 +1,5 @@
 name: Analysis Policy Validation
-description: Select analyses and enforce the promotion policy from the actual event.
+description: Select analyses, required checks and promotion permissions from the actual GitHub event (fail-closed).
 inputs:
   technology:
     description: maven or node
@@ -8,20 +8,77 @@ inputs:
     description: java, javascript or typescript; inferred only for legacy CI callers
     default: ''
 outputs:
+  language:
+    description: Normalized source language
+    value: ${{ steps.policy.outputs.language }}
   codeql_language:
     description: CodeQL language identifier
     value: ${{ steps.policy.outputs.codeql_language }}
   codeql_build_mode:
     description: CodeQL extraction strategy
     value: ${{ steps.policy.outputs.codeql_build_mode }}
+  policy_profile:
+    description: pr-develop, pr-main, push-develop, push-main or rollback
+    value: ${{ steps.policy.outputs.policy_profile }}
+  is_pull_request:
+    description: "'true' for pull_request events"
+    value: ${{ steps.policy.outputs.is_pull_request }}
+  is_production_candidate:
+    description: "'true' for PR develop->main and push/dispatch on main"
+    value: ${{ steps.policy.outputs.is_production_candidate }}
+  run_build_test:
+    description: Run build, unit tests and coverage
+    value: ${{ steps.policy.outputs.run_build_test }}
+  run_sonar:
+    description: Run SonarQube analysis
+    value: ${{ steps.policy.outputs.run_sonar }}
+  run_sonar_gate:
+    description: Evaluate SonarQube Quality Gate
+    value: ${{ steps.policy.outputs.run_sonar_gate }}
+  run_codeql:
+    description: Run GHAS CodeQL SAST
+    value: ${{ steps.policy.outputs.run_codeql }}
+  run_dependency_review:
+    description: Run Dependency Review (PR diff only)
+    value: ${{ steps.policy.outputs.run_dependency_review }}
+  run_full_sca:
+    description: Run full SCA (Trivy for Maven, npm audit for Node)
+    value: ${{ steps.policy.outputs.run_full_sca }}
+  run_secret_scan:
+    description: Run Gitleaks secret scanning
+    value: ${{ steps.policy.outputs.run_secret_scan }}
+  run_integration:
+    description: Run backend integration (H2 and ephemeral PostgreSQL)
+    value: ${{ steps.policy.outputs.run_integration }}
+  run_performance:
+    description: Run backend performance smoke
+    value: ${{ steps.policy.outputs.run_performance }}
+  run_dast:
+    description: Run backend DAST (OWASP ZAP against a local instance)
+    value: ${{ steps.policy.outputs.run_dast }}
+  run_e2e:
+    description: Run frontend E2E (Playwright)
+    value: ${{ steps.policy.outputs.run_e2e }}
+  allow_deploy:
+    description: Deployment allowed for this profile (still requires GO and authorization)
+    value: ${{ steps.policy.outputs.allow_deploy }}
+  allow_release:
+    description: SemVer release allowed for this profile (still requires a successful deploy)
+    value: ${{ steps.policy.outputs.allow_release }}
   blocking:
     description: Whether analysis failures block promotion
     value: ${{ steps.policy.outputs.blocking }}
+  required_checks_json:
+    description: JSON array with the exact job ids that must succeed
+    value: ${{ steps.policy.outputs.required_checks_json }}
+  policy_reason:
+    description: Human readable justification of the profile
+    value: ${{ steps.policy.outputs.policy_reason }}
   sonar:
-    description: Run SonarQube
+    description: Legacy alias of run_sonar
     value: ${{ steps.policy.outputs.sonar }}
   dependency_review:
-    description: Run dependency review
+    description: Legacy alias of run_dependency_review
     value: ${{ steps.policy.outputs.dependency_review }}
 runs:
   using: composite
@@ -30,10 +87,11 @@ runs:
       uses: actions/github-script@v7
       env:
         POLICY_PATH: ${{ github.action_path }}/policy.cjs
+        SUMMARY_PATH: ${{ github.action_path }}/summary.cjs
         TECHNOLOGY: ${{ inputs.technology }}
         LANGUAGE: ${{ inputs.language }}
       with:
         script: |
           const result = require(process.env.POLICY_PATH)(context, process.env.TECHNOLOGY, process.env.LANGUAGE);
           for (const [key, value] of Object.entries(result)) core.setOutput(key, String(value));
-          await core.summary.addHeading('Analysis policy').addRaw(JSON.stringify(result)).write();
+          await require(process.env.SUMMARY_PATH).write(core, result, process.env.TECHNOLOGY);

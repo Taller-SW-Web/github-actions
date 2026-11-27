@@ -2,8 +2,14 @@ name: Security Analysis Reporting
 description: Evaluate analyzer reports and publish the consolidated security policy result.
 inputs:
   mode:
-    description: sarif, sonar or pull-request
+    description: sarif, sonar, pull-request or gate
     required: true
+  required_checks:
+    description: JSON array of required job ids (gate mode)
+    default: ''
+  profile:
+    description: Policy profile shown in the gate result (gate mode)
+    default: ''
   sarif_directory:
     description: Directory containing CodeQL SARIF files
     default: codeql-results
@@ -35,6 +41,9 @@ outputs:
   gate:
     description: SonarQube Quality Gate status
     value: ${{ steps.report.outputs.gate }}
+  decision:
+    description: GO or NO-GO (gate mode)
+    value: ${{ steps.report.outputs.decision }}
 runs:
   using: composite
   steps:
@@ -50,6 +59,8 @@ runs:
         ANALYSIS_RESULTS: ${{ inputs.results }}
         ANALYSIS_TECHNOLOGY: ${{ inputs.technology }}
         ANALYSIS_LANGUAGE: ${{ inputs.language }}
+        GATE_REQUIRED_CHECKS: ${{ inputs.required_checks }}
+        GATE_PROFILE: ${{ inputs.profile }}
       with:
         script: |
           const path = require('node:path');
@@ -63,4 +74,7 @@ runs:
             await load('pr.cjs').publish({ github, context, core, needs: JSON.parse(process.env.ANALYSIS_RESULTS),
               technology: process.env.ANALYSIS_TECHNOLOGY, language: process.env.ANALYSIS_LANGUAGE,
               host: process.env.SONAR_HOST_URL });
+          } else if (process.env.REPORT_MODE === 'gate') {
+            await load('gate.cjs').run({ core, context, needs: JSON.parse(process.env.ANALYSIS_RESULTS),
+              requiredJson: process.env.GATE_REQUIRED_CHECKS, profile: process.env.GATE_PROFILE || 'unknown' });
           } else throw new Error('Unsupported security report mode');
