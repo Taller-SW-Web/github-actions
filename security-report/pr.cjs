@@ -14,6 +14,7 @@ function decision(needs, eventName = 'pull_request') {
     : stages.filter(([id]) => id !== 'ghas_sca');
   const failed = requiredStages.filter(([id]) => needs[id]?.result !== 'success' || needs[id]?.outputs?.outcome !== 'success').map(([id]) => id);
   if (needs.supply_chain?.result !== 'success') failed.push('supply_chain');
+  if (needs['pr-gate'] && (needs['pr-gate'].result !== 'success' || needs['pr-gate'].outputs?.decision !== 'GO')) failed.push('pr-gate');
   const buildTest = needs.build_test?.result;
   const buildTestPassed = buildTest === 'success';
   return { valid, blocking, failed, buildTest, buildTestPassed,

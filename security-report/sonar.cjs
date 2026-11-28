@@ -26,6 +26,30 @@ async function evaluate({ core, host, token, taskFile, fetchImpl = fetch, sleep 
   if (!analysisId) throw new Error('SonarQube compute task timed out');
   const data = await get('qualitygates/project_status', { analysisId });
   if (!data.projectStatus?.status) throw new Error('Missing Quality Gate result');
+  // Global debt is separate from this analysis' Quality Gate. Never label an
+  // unavailable global assessment as clean, or change the configured gate.
+  if (properties.projectKey) {
+    try {
+      const issues = await get('issues/search', {
+        componentKeys: properties.projectKey, branch: 'main',
+        types: 'VULNERABILITY,BUG', resolved: 'false', ps: '100', p: '1'
+      });
+      data.globalAssessment = {
+        branch: 'main', scope: 'global; distinct from current analysis',
+        collectedAt: new Date().toISOString(), total: issues.total ?? issues.paging?.total,
+        issues: (issues.issues || []).map(i => ({ key: i.key, rule: i.rule,
+          type: i.type, severity: i.severity, component: i.component,
+          line: i.line, message: i.message, status: i.status })),
+        pageSize: 100
+      };
+      if (data.globalAssessment.total > 0) {
+        core.warning(`SonarCloud main: ${data.globalAssessment.total} bugs/vulnerabilidades globales; revisar sonar-quality-gate.json. El Quality Gate conserva su alcance configurado.`);
+      }
+    } catch (error) {
+      data.globalAssessment = { status: 'NOT_VERIFIED', reason: error.message };
+      core.warning('No se pudo consultar la deuda global de SonarCloud; no equivale a cero hallazgos.');
+    }
+  }
   fs.writeFileSync('sonar-quality-gate.json', JSON.stringify(data, null, 2));
   const gate = data.projectStatus;
   core.setOutput('gate', gate.status);

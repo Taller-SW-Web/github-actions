@@ -32,6 +32,10 @@ async function run({ core, context, needs, requiredJson, profile }) {
   const result = evaluate({ needs, requiredJson });
   const record = {
     profile,
+    event: context.eventName,
+    source_branch: context.payload?.pull_request?.head?.ref || context.ref,
+    target_branch: context.payload?.pull_request?.base?.ref || context.ref,
+    timestamp: new Date().toISOString(),
     repository: `${context.repo.owner}/${context.repo.repo}`,
     sha: context.sha,
     run_id: context.runId,
@@ -46,9 +50,10 @@ async function run({ core, context, needs, requiredJson, profile }) {
   await core.summary
     .addHeading(result.pass ? `✅ GO · ${profile}` : `⛔ NO-GO · ${profile}`)
     .addRaw(`Commit: \`${String(context.sha).slice(0, 7)}\` · Run: \`${context.runId}\` (attempt ${record.run_attempt})\n\n`)
+    .addRaw(`Repositorio: ${record.repository} ? Evento: ${record.event} ? Origen: ${record.source_branch} ? Destino: ${record.target_branch}\n\n`)
     .addTable([
       ['Control', 'Politica', 'Estado'],
-      ...Object.entries(needs).map(([id, job]) => [id, id === 'policy' || result.required.includes(id) ? 'Obligatorio' : 'No aplica en este perfil', badge(job?.result)])
+      ...Object.entries(needs).map(([id, job]) => [id, id === 'policy' || result.required.includes(id) ? 'Obligatorio' : 'No aplica en este perfil', job?.result === 'skipped' && !result.required.includes(id) && id !== 'policy' ? 'SKIPPED BY POLICY' : badge(job?.result)])
     ])
     .write();
   if (!result.pass) core.setFailed(`NO-GO: ${result.reasons.join(' | ')}`);

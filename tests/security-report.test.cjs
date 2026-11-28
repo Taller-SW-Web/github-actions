@@ -16,6 +16,22 @@ function coreMock() {
     warning(message) { state.warnings.push(message); }, notice() {} } };
 }
 
+test('Sonar distingue deuda global del Quality Gate del analisis', async t => {
+  const { core, state } = coreMock();
+  let report;
+  t.mock.method(fs, 'readFileSync', () => 'ceTaskId=task-1\nprojectKey=retail');
+  t.mock.method(fs, 'writeFileSync', (_path, content) => { report = JSON.parse(content); });
+  await evaluate({ core, host: 'https://sonar.example', token: 'test-token', taskFile: 'task',
+    fetchImpl: async url => ({ ok: true, json: async () => url.pathname.endsWith('/ce/task')
+      ? { task: { status: 'SUCCESS', analysisId: 'analysis-1' } }
+      : url.pathname.endsWith('/issues/search')
+        ? { total: 3, issues: [{ key: 'issue-1', type: 'BUG', rule: 'rule-1' }] }
+        : { projectStatus: { status: 'OK', conditions: [] } } }) });
+  assert.equal(report.globalAssessment.total, 3);
+  assert.equal(state.outputs.gate, 'OK');
+  assert.equal(state.warnings.length, 1);
+});
+
 test('supply chain ausente, cancelado u omitido bloquea', () => {
   for (const result of [undefined, 'skipped', 'failure', 'cancelled']) {
     const n = needs(); n.supply_chain.result = result;
@@ -30,6 +46,22 @@ function needs(blocking = true) {
     ...['sonar_analysis', 'sonar_gate', 'ghas_sast', 'ghas_sca'].map(id => [id, { result: 'success', outputs: { outcome: 'success' } }])
   ]);
 }
+
+test('el resumen nunca contradice un gate integral fallido, cancelado u omitido', () => {
+  for (const result of ['failure', 'cancelled', 'skipped', undefined]) {
+    const candidate = needs();
+    candidate['pr-gate'] = { result, outputs: { decision: 'GO' } };
+    assert.equal(decision(candidate).pass, false);
+  }
+  for (const value of ['NO-GO', undefined]) {
+    const candidate = needs();
+    candidate['pr-gate'] = { result: 'success', outputs: { decision: value } };
+    assert.equal(decision(candidate).pass, false);
+  }
+  const candidate = needs();
+  candidate['pr-gate'] = { result: 'success', outputs: { decision: 'GO' } };
+  assert.equal(decision(candidate).pass, true);
+});
 test('technology and language resolve to the appropriate CodeQL extractor', () => {
   const ctx = { eventName: 'push', ref: 'refs/heads/main' };
   assert.equal(policy(ctx, 'maven', 'java').codeql_build_mode, 'manual');
