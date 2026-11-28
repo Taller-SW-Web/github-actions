@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const policy = require('../analysis-validator/policy.cjs');
 const { summarize } = require('../security-report/sarif.cjs');
 const { evaluate } = require('../security-report/sonar.cjs');
-const { decision, publish } = require('../security-report/pr.cjs');
+const { publish } = require('../security-report/pr.cjs');
 
 function coreMock() {
   const state = { outputs: {}, written: false, text: '', warnings: [] };
@@ -32,36 +32,14 @@ test('Sonar distingue deuda global del Quality Gate del analisis', async t => {
   assert.equal(state.warnings.length, 1);
 });
 
-test('supply chain ausente, cancelado u omitido bloquea', () => {
-  for (const result of [undefined, 'skipped', 'failure', 'cancelled']) {
-    const n = needs(); n.supply_chain.result = result;
-    assert.equal(decision(n).pass, false);
-  }
-});
-function needs(blocking = true) {
+function needs() {
   return Object.fromEntries([
     ['supply_chain', { result: 'success' }],
     ['build_test', { result: 'success' }],
-    ['validation', { result: 'success', outputs: { blocking: String(blocking) } }],
     ...['sonar_analysis', 'sonar_gate', 'ghas_sast', 'ghas_sca'].map(id => [id, { result: 'success', outputs: { outcome: 'success' } }])
   ]);
 }
 
-test('el resumen nunca contradice un gate integral fallido, cancelado u omitido', () => {
-  for (const result of ['failure', 'cancelled', 'skipped', undefined]) {
-    const candidate = needs();
-    candidate['pr-gate'] = { result, outputs: { decision: 'GO' } };
-    assert.equal(decision(candidate).pass, false);
-  }
-  for (const value of ['NO-GO', undefined]) {
-    const candidate = needs();
-    candidate['pr-gate'] = { result: 'success', outputs: { decision: value } };
-    assert.equal(decision(candidate).pass, false);
-  }
-  const candidate = needs();
-  candidate['pr-gate'] = { result: 'success', outputs: { decision: 'GO' } };
-  assert.equal(decision(candidate).pass, true);
-});
 test('technology and language resolve to the appropriate CodeQL extractor', () => {
   const ctx = { eventName: 'push', ref: 'refs/heads/main' };
   assert.equal(policy(ctx, 'maven', 'java').codeql_build_mode, 'manual');
@@ -81,22 +59,6 @@ test('SARIF high/critical gate counts findings instead of treating scanner succe
 test('missing or malformed SARIF cannot pass as zero vulnerabilities', () => {
   for (const reports of [[], [{}], [{ runs: [] }], [{ runs: [{}] }]]) assert.throws(() => summarize(reports));
 });
-test('main fails for missing, skipped or failed analyses; develop also fails', () => {
-  assert.equal(decision(needs()).pass, true);
-  for (const id of ['sonar_analysis', 'sonar_gate', 'ghas_sast', 'ghas_sca']) {
-    for (const outcome of ['failure', 'skipped', 'cancelled', undefined]) {
-      const mandatory = needs(); mandatory[id].outputs.outcome = outcome;
-      assert.equal(decision(mandatory).pass, false);
-      mandatory.validation.outputs.blocking = 'false';
-      assert.equal(decision(mandatory).pass, false);
-    }
-  }
-  const invalid = needs(false); invalid.validation.result = 'failure';
-  assert.equal(decision(invalid).pass, false);
-  const cancelled = needs(); cancelled.ghas_sast.result = 'cancelled';
-  assert.equal(decision(cancelled).pass, false);
-});
-
 for (const gate of ['OK', 'ERROR', 'NONE']) test(`Sonar gate ${gate} is tied to the exact compute task analysis`, async t => {
   const { core, state } = coreMock();
   t.mock.method(fs, 'readFileSync', () => 'ceTaskId=task-123\nceTaskUrl=https://attacker.invalid/steal');
@@ -139,25 +101,28 @@ for (const scenario of ['create', 'update', 'fork', 'stale', 'forbidden']) test(
     issues: { listComments() {}, createComment: async () => { calls.push('create'); if (scenario === 'forbidden') throw { status: 403 }; },
       updateComment: async () => calls.push('update') }
   }, paginate: async () => scenario === 'update' ? [{ id: 1, user: { login: 'github-actions[bot]' }, body: '<!-- retail-security-review --> old' }] : [] };
-  const results = needs(); results.ghas_sast.outputs.outcome = 'failure';
+  const results = needs();
+  results['pr-gate'] = { result: 'success', outputs: { decision: 'GO' } };
   await publish({ github, context: context(scenario === 'fork'), core, needs: results, technology: 'maven', language: 'java', host: 'https://sonar.example' });
   assert.equal(state.written, true);
-  assert.ok(state.failure, 'comment permissions must never weaken mandatory analysis gates');
-  assert.match(state.text, /Promotion blocked/);
+  assert.equal(state.failure, undefined, 'La publicación no decide el resultado del gate');
+  assert.match(state.text, /Decisión del gate: \*\*GO\*\*/);
+  if (scenario === 'forbidden') assert.match(state.text, /HTTP 403/);
   assert.deepEqual(calls, scenario === 'stale' || scenario === 'fork' ? [] : [scenario === 'update' ? 'update' : 'create']);
 });
 
-for (const result of [undefined, 'skipped', 'cancelled', 'failure']) test(`build obligatorio: ${result}`, () => {
-  const n = needs(); n.build_test.result = result;
-  assert.equal(decision(n).pass, false);
-});
-
-test('push permite ghas_sca omitido pero sigue exigiendo supply_chain, sonar y codeql', () => {
-  const n = needs();
-  delete n.validation;
-  n.ghas_sca = { result: 'skipped', outputs: {} };
-  assert.equal(decision(n, 'push').pass, true);
-  assert.equal(decision(n, 'pull_request').pass, false);
-  n.supply_chain.result = 'failure';
-  assert.equal(decision(n, 'push').pass, false);
+test('cierre usa la decisión integral e indica integración obligatoria omitida', async t => {
+  const { core, state } = coreMock();
+  t.mock.method(fs, 'writeFileSync', () => {});
+  const candidate = needs();
+  candidate.build_test = { result: 'failure' };
+  candidate.integration = { result: 'skipped' };
+  candidate.performance = { result: 'skipped' };
+  candidate['pr-gate'] = { result: 'failure', outputs: { decision: 'NO-GO' } };
+  await publish({ github: {}, context: { ...context(), eventName: 'push' }, core,
+    needs: candidate, technology: 'maven', language: 'java', host: '',
+    requiredJson: JSON.stringify(['build_test', 'integration']), profile: 'pr-develop' });
+  assert.match(state.text, /Integración H2 y PostgreSQL \| Sí · obligatorio \| ⛔ No ejecutado por fallo previo/);
+  assert.match(state.text, /Performance POS \| No · omitido por política \| ⏭️ Omitido por política/);
+  assert.match(state.text, /Decisión del gate: \*\*NO-GO\*\*/);
 });

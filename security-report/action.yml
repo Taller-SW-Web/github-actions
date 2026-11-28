@@ -2,8 +2,26 @@ name: Security Analysis Reporting
 description: Evaluate analyzer reports and publish the consolidated security policy result.
 inputs:
   mode:
-    description: sarif, sonar, pull-request or gate
+    description: sarif, sonar, pull-request, plan, collect-job, comment-job or gate
     required: true
+  policy_outputs:
+    description: JSON outputs from analysis-validator (plan mode)
+    default: '{}'
+  component_name:
+    description: Component being validated (plan mode)
+    default: ''
+  control_id:
+    description: Stable control ID from the analysis workflow
+    default: ''
+  job_name:
+    description: Exact display name of the original job
+    default: ''
+  phases:
+    description: JSON of step outcomes used when collecting job evidence
+    default: '{}'
+  rules_file:
+    description: Configured ZAP rules file
+    default: ''
   required_checks:
     description: JSON array of required job ids (gate mode)
     default: ''
@@ -32,6 +50,18 @@ inputs:
     description: Source language
     default: ''
 outputs:
+  job_id:
+    description: Verified Actions job ID (comment-job mode)
+    value: ${{ steps.report.outputs.job_id }}
+  attempt:
+    description: Attempt of the job behind job_id (comment-job mode)
+    value: ${{ steps.report.outputs.attempt }}
+  job_evidence:
+    description: Compact job evidence for the isolated comment publisher
+    value: ${{ steps.report.outputs.job_evidence }}
+  source_attempt:
+    description: Attempt that collected job evidence
+    value: ${{ steps.report.outputs.source_attempt }}
   high:
     description: CodeQL high severity findings
     value: ${{ steps.report.outputs.high }}
@@ -52,6 +82,12 @@ runs:
       env:
         REPORT_ACTION_PATH: ${{ github.action_path }}
         REPORT_MODE: ${{ inputs.mode }}
+        POLICY_OUTPUTS: ${{ inputs.policy_outputs }}
+        COMPONENT_NAME: ${{ inputs.component_name }}
+        CONTROL_ID: ${{ inputs.control_id }}
+        CONTROL_JOB_NAME: ${{ inputs.job_name }}
+        CONTROL_PHASES: ${{ inputs.phases }}
+        ZAP_RULES_FILE: ${{ inputs.rules_file }}
         SARIF_DIRECTORY: ${{ inputs.sarif_directory }}
         SONAR_HOST_URL: ${{ inputs.sonar_host_url }}
         SONAR_TOKEN: ${{ inputs.sonar_token }}
@@ -70,10 +106,26 @@ runs:
           } else if (process.env.REPORT_MODE === 'sonar') {
             await load('sonar.cjs').evaluate({ core, host: process.env.SONAR_HOST_URL,
               token: process.env.SONAR_TOKEN, taskFile: process.env.SONAR_TASK_FILE });
+          } else if (process.env.REPORT_MODE === 'plan') {
+            await load('plan.cjs').publish({ github, context, core,
+              policy: JSON.parse(process.env.POLICY_OUTPUTS), component: process.env.COMPONENT_NAME,
+              technology: process.env.ANALYSIS_TECHNOLOGY });
+          } else if (process.env.REPORT_MODE === 'collect-job') {
+            const evidence = load('job-evidence.cjs').collect({ control: process.env.CONTROL_ID, context,
+              phases: JSON.parse(process.env.CONTROL_PHASES), rulesFile: process.env.ZAP_RULES_FILE });
+            core.setOutput('source_attempt', process.env.GITHUB_RUN_ATTEMPT);
+            core.setOutput('job_evidence', JSON.stringify(evidence));
+          } else if (process.env.REPORT_MODE === 'comment-job') {
+            const job = JSON.parse(process.env.ANALYSIS_RESULTS);
+            await load('job.cjs').publish({ github, context, core, id: process.env.CONTROL_ID,
+              jobName: process.env.CONTROL_JOB_NAME, result: job.result, technology: process.env.ANALYSIS_TECHNOLOGY,
+              sourceAttempt: job.outputs?.source_attempt,
+              evidence: JSON.parse(job.outputs?.job_evidence || '{}') });
           } else if (process.env.REPORT_MODE === 'pull-request') {
             await load('pr.cjs').publish({ github, context, core, needs: JSON.parse(process.env.ANALYSIS_RESULTS),
               technology: process.env.ANALYSIS_TECHNOLOGY, language: process.env.ANALYSIS_LANGUAGE,
-              host: process.env.SONAR_HOST_URL });
+              host: process.env.SONAR_HOST_URL, requiredJson: process.env.GATE_REQUIRED_CHECKS,
+              profile: process.env.GATE_PROFILE });
           } else if (process.env.REPORT_MODE === 'gate') {
             await load('gate.cjs').run({ core, context, needs: JSON.parse(process.env.ANALYSIS_RESULTS),
               requiredJson: process.env.GATE_REQUIRED_CHECKS, profile: process.env.GATE_PROFILE || 'unknown' });
