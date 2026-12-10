@@ -93,7 +93,7 @@ test('run escribe gate-result.json con procedencia, salida decision y falla en N
       assert.equal(record.sha, 'a'.repeat(40));
       assert.equal(record.run_id, 77);
       assert.ok(record.run_attempt);
-      assert.ok(record.required.includes('integration'));
+      assert.ok(record.required.includes('build_test'));
       assert.equal(state.outputs.decision, expected);
       assert.equal(Boolean(state.failed), expected === 'NO-GO');
     }

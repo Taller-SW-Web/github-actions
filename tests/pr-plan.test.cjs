@@ -78,8 +78,8 @@ test('Maven → develop crea el plan sin resultados; al cambiar el SHA actualiza
   assert.match(plan.body, /fix\/catalogo → develop/);
   assert.match(plan.body, new RegExp(first));
   assert.match(plan.body, /actions\/runs\/101/);
-  assert.match(plan.body, /Integración H2 y PostgreSQL .* Sí · pendiente .* Maven/);
-  assert.match(plan.body, /Performance POS .* Omitido por política .*pr-develop.* hacia main/);
+  assert.match(plan.body, /Integración H2 y PostgreSQL .* Omitido por política · manual .* workflow manual de QA/);
+  assert.match(plan.body, /Performance POS .* Omitido por política · manual .* workflow manual de QA/);
   assert.doesNotMatch(plan.body, /Aprobado|NO-GO/);
   if (process.env.RETAIL_PRINT_SIMULATED_PLAN === '1') console.log(plan.body);
 
