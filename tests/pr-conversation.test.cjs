@@ -13,7 +13,6 @@ const repo = { owner: 'Taller-SW-Web', repo: 'G4-Retail-backend' };
 const planKey = '<!-- retail-pr-plan -->';
 const closeKey = '<!-- retail-security-review -->';
 const jobKey = id => `<!-- retail-pr-job:${id} -->`;
-const integrationName = 'Integración — H2 y PostgreSQL';
 const buildName = 'Compilación, pruebas unitarias y cobertura';
 
 function context(sha, runId) {
@@ -83,9 +82,6 @@ function setup(sha = head1, runId = 100) {
     host: 'https://sonarcloud.io', profile: selected.policy_profile, requiredJson: selected.required_checks_json };
 }
 
-const counts = { executed: 2, passed: 2, failed: 0, errors: 0, skipped: 0 };
-const integration = { groups: { H2: { counts, suites: [{ name: 'GestionApiIntegrationTest', cases: 2 }], failures: [] } } };
-
 async function reportControl(mock, run, id, name, jobId, attempt, evidence) {
   const result = run.needs[id].result;
   const key = `${run.context.runId}:${attempt}`;
@@ -123,17 +119,14 @@ test('El mismo PR ve plan, controles, cierre GO, nuevo commit NO-GO y reintento 
   const first = setup();
   await plan({ ...first, ...mock, policy: first.selected, core: coreMock().core, runAttempt: 1 });
   assert.equal(mock.comments.length, 1);
-  assert.match(mock.find(planKey).body, /Integración H2 y PostgreSQL .* Sí · pendiente/);
-  const names = { integration: integrationName, build_test: buildName, sonar_analysis: 'Calidad del código — SonarCloud' };
+  assert.match(mock.find(planKey).body, /Integración H2 y PostgreSQL .* Omitido por política · manual/);
+  const names = { build_test: buildName, sonar_analysis: 'Calidad del código — SonarCloud' };
   await reportControl(mock, first, 'build_test', buildName, 499, 1);
-  // Sonar aún no ha terminado cuando ya está visible la integración.
+  // Sonar aún no ha terminado cuando ya está visible otro control del mismo intento.
   mock.jobs.get('100:1')[0].push({ name: `Security Analysis / ${names.sonar_analysis}`, conclusion: null });
-  await reportControl(mock, first, 'integration', integrationName, 500, 1, integration);
-  assert.match(mock.find(jobKey('integration')).body, /GestionApiIntegrationTest/);
-  assert.match(mock.find(jobKey('integration')).body, /runs\/100\/job\/500/);
   assert.equal(mock.jobs.get('100:1')[0][0].conclusion, null);
   assert.equal(mock.find(closeKey), undefined);
-  for (const [index, id] of first.ids.filter(id => !['build_test', 'integration'].includes(id)).entries()) {
+  for (const [index, id] of first.ids.filter(id => id !== 'build_test').entries()) {
     await reportControl(mock, first, id, names[id] || controls.find(c => c.id === id).title, 501 + index, 1);
   }
   const initial = await finish(mock, first, 1);
@@ -142,7 +135,7 @@ test('El mismo PR ve plan, controles, cierre GO, nuevo commit NO-GO y reintento 
   assert.equal(mock.comments.at(-1), mock.find(closeKey));
   assert.deepEqual(rowNames(mock.find(planKey).body), rowNames(mock.find(closeKey).body));
   assert.match(mock.find(closeKey).body, /Performance POS .* Omitido por política \| —/);
-  assert.match(mock.find(closeKey).body, /Integración .*runs\/100\/job\/500.*intento 1/);
+  assert.match(mock.find(closeKey).body, /Integración H2 y PostgreSQL \| No · omitido por política \| ⏭️ Omitido por política \| —/);
   const stableIds = mock.comments.map(comment => comment.id);
 
   const second = setup(head2, 101);
@@ -160,7 +153,7 @@ test('El mismo PR ve plan, controles, cierre GO, nuevo commit NO-GO y reintento 
   const failed = await finish(mock, second, 1);
   assert.equal(failed.result.decision, 'NO-GO');
   assert.match(mock.find(closeKey).body, /Decisión del gate: \*\*NO-GO\*\*/);
-  assert.match(mock.find(closeKey).body, /Integración .* No ejecutado por fallo previo de Compilación y unitarias/);
+  assert.match(mock.find(closeKey).body, /Quality Gate SonarCloud .* No ejecutado por fallo previo de Compilación y unitarias/);
   const writes = mock.writes.length;
   await finish(mock, first, 1);
   assert.equal(mock.writes.length, writes);
@@ -187,7 +180,7 @@ test('HTTP 403 conserva GO y NO-GO y el cierre distingue cancelación', async t 
   mock.state.deny = true;
   const run = setup();
   await plan({ ...run, ...mock, policy: run.selected, core: coreMock().core });
-  const blocked = await reportControl(mock, run, 'integration', integrationName, 501, 1, integration);
+  const blocked = await reportControl(mock, run, 'build_test', buildName, 501, 1);
   assert.match(blocked.text, /HTTP 403/);
   assert.deepEqual(blocked.outputs, { job_id: '501', attempt: '1' });
   const success = await finish(mock, run, 1);

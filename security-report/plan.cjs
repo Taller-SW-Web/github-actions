@@ -19,10 +19,10 @@ const controls = [
     why: ({ technology }) => `El perfil exige SCA completo con ${technology === 'maven' ? 'Trivy' : 'npm audit'} y búsqueda de secretos con Gitleaks.` },
   { id: 'integration', title: 'Integración H2 y PostgreSQL', flags: ['run_integration'],
     check: 'Prueba el backend con H2 y PostgreSQL 16 efímero.',
-    stack: 'maven', why: 'El perfil de PR exige integración con base de datos al backend Maven.' },
+    stack: 'maven', manual: true, why: 'Se ejecuta aparte, en el workflow manual de QA.' },
   { id: 'performance', title: 'Performance POS', flags: ['run_performance'],
     check: 'Mide latencia, rendimiento y errores con carga limitada sobre el POS.',
-    stack: 'maven', target: 'main', why: 'El perfil de PR hacia main activa performance para Maven.' },
+    stack: 'maven', manual: true, why: 'Se ejecuta aparte, en el workflow manual de QA.' },
   { id: 'dast', title: 'OWASP ZAP', flags: ['run_dast'],
     check: 'Realiza un escaneo dinámico sobre una instancia efímera de la API.',
     stack: 'maven', target: 'main', why: 'El perfil de PR hacia main activa DAST para Maven.' },
@@ -49,6 +49,9 @@ function planned(control, { policy, technology, target }) {
   }
   if (control.stack && control.stack !== technology) {
     return ['No aplica', `Este control corresponde al stack ${control.stack === 'maven' ? 'Maven (backend)' : 'Node (frontend)'}.`];
+  }
+  if (control.manual) {
+    return ['Omitido por política · manual', 'Se ejecuta aparte, en el workflow manual de QA, no en cada PR.'];
   }
   if (control.target && control.target !== target) {
     return ['Omitido por política', `El perfil \`${plain(policy.policy_profile)}\` no lo activa. Se reserva para PR hacia ${control.target} en este stack.`];

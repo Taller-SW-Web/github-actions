@@ -111,7 +111,7 @@ for (const scenario of ['create', 'update', 'fork', 'stale', 'forbidden']) test(
   assert.deepEqual(calls, scenario === 'stale' || scenario === 'fork' ? [] : [scenario === 'update' ? 'update' : 'create']);
 });
 
-test('cierre usa la decisión integral e indica integración obligatoria omitida', async t => {
+test('cierre usa la decisión integral y marca los controles manuales como omitidos', async t => {
   const { core, state } = coreMock();
   t.mock.method(fs, 'writeFileSync', () => {});
   const candidate = needs();
@@ -121,8 +121,8 @@ test('cierre usa la decisión integral e indica integración obligatoria omitida
   candidate['pr-gate'] = { result: 'failure', outputs: { decision: 'NO-GO' } };
   await publish({ github: {}, context: { ...context(), eventName: 'push' }, core,
     needs: candidate, technology: 'maven', language: 'java', host: '',
-    requiredJson: JSON.stringify(['build_test', 'integration']), profile: 'pr-develop' });
-  assert.match(state.text, /Integración H2 y PostgreSQL \| Sí · obligatorio \| ⛔ No ejecutado por fallo previo/);
+    requiredJson: JSON.stringify(['build_test']), profile: 'pr-develop' });
+  assert.match(state.text, /Integración H2 y PostgreSQL \| No · omitido por política \| ⏭️ Omitido por política/);
   assert.match(state.text, /Performance POS \| No · omitido por política \| ⏭️ Omitido por política/);
   assert.match(state.text, /Decisión del gate: \*\*NO-GO\*\*/);
 });

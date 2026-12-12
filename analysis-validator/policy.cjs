@@ -8,8 +8,8 @@ const TECHNOLOGIES = {
 };
 const ROLLBACK_TAG = /^refs\/tags\/production-\d+-\d+$/;
 const PROFILE_REASON = {
-  'pr-develop': 'PR hacia develop: build, Sonar, CodeQL, SCA completo, secretos, Dependency Review e integracion (backend).',
-  'pr-main': 'PR develop -> main: controles de develop mas performance y DAST (backend) o E2E (frontend).',
+  'pr-develop': 'PR hacia develop: build, Sonar, CodeQL, SCA completo, secretos y Dependency Review. Integracion y performance se ejecutan aparte, en el workflow manual de QA.',
+  'pr-main': 'PR develop -> main: controles de develop mas DAST (backend) o E2E (frontend). Integracion y performance se ejecutan aparte, en el workflow manual de QA.',
   'push-develop': 'Push a develop: verificacion completa sin despliegue; Dependency Review no aplica sin diff de PR.',
   'push-main': 'Push/dispatch en main: controles de main completos; despliegue y release solo si el gate es GO.',
   rollback: 'Rollback explicito: sin analisis ni release nueva; requiere autorizacion retail-operator en el job de despliegue.'
@@ -67,8 +67,8 @@ module.exports = function policy(context, technology, language = '') {
     run_dependency_review: isPullRequest,
     run_full_sca: !rollback,
     run_secret_scan: !rollback,
-    run_integration: !rollback && maven,
-    run_performance: mainLevel && maven,
+    run_integration: false,
+    run_performance: false,
     run_dast: mainLevel && maven,
     run_e2e: mainLevel && node
   };
